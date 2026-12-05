@@ -3,8 +3,8 @@
 Exam platform for the (fictional) Saptagiri State Recruitment Board, built for the Algohire take-home.
 It takes an applicant from **application → fee → seat allocation → admit card → answer sheet scanning → scoring → revised key → normalised marks**, and is built so its invariants hold when parts of it crash, retry, or receive the same message twice.
 
-- **Live URL:** _add after deploying_
-- **Walkthrough video:** _add after recording_
+- **Live URL:** http://136.65.125.211:8080 (admin: `admin` / `admin123`; candidate: `A0000001` / `2000-01-01`)
+- **Walkthrough video:** https://drive.google.com/file/d/1MQys8qGs8WMQdRB6-PvD-qrzXdltHhjR/view
 
 ## Run it (one command)
 
