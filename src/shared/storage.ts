@@ -4,7 +4,7 @@ import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, Create
 import { config } from './config.js';
 
 // Files (sheet images, admit card PDFs) live in object storage, never in Postgres.
-// MinIO (S3 API) in docker; a plain folder for quick local runs and unit tests.
+// SeaweedFS (S3 API) in docker; a plain folder for quick local runs and unit tests.
 export const Buckets = { sheets: 'sheets', admitCards: 'admit-cards' };
 
 const s3 = new S3Client({

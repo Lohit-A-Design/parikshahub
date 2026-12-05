@@ -15,7 +15,7 @@ git clone <this repo> && cd parikshahub
 docker compose up --build
 ```
 
-This starts Postgres, Redis, MinIO, a one-shot migration and seed step (450 centres, provisional keys for 3 shifts, and 3,000 demo applicants), 3 services, 3 kinds of worker (2 of the admit-card and scoring workers), the simulators, and the web UI.
+This starts Postgres, Redis, SeaweedFS (S3-compatible object store), a one-shot migration and seed step (450 centres, provisional keys for 3 shifts, and 3,000 demo applicants), 3 services, 3 kinds of worker (2 of the admit-card and scoring workers), the simulators, and the web UI.
 
 | What | URL |
 |---|---|
@@ -24,7 +24,7 @@ This starts Postgres, Redis, MinIO, a one-shot migration and seed step (450 cent
 | allocation service | http://localhost:3002 |
 | scoring service | http://localhost:3003 |
 | simulators (gateway, hub, SMS, WhatsApp, department, faults, clock) | http://localhost:3009 |
-| MinIO console | http://localhost:9001 (minioadmin / minioadmin) |
+| Object store (S3 API) | http://localhost:8333 |
 
 ### Demo logins
 

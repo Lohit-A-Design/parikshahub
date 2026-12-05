@@ -60,7 +60,7 @@ Not built (yet): objections and refunds, centre cancellation, result publication
                  ▼                      ▼                         ▼
         allocation-worker      admit-card-worker ×N        scoring-worker ×N
                  │                      │                         │
-           Postgres (one schema per service)        MinIO: sheets/, admit-cards/
+           Postgres (one schema per service)        S3 (SeaweedFS): sheets/, admit-cards/
 ```
 
 - **Three services**, each owning one Postgres schema (`applications`, `allocation`, `scoring`). No service queries another's schema. The allocation service learns about applicants only from `applicant.confirmed` events.
@@ -100,6 +100,8 @@ Code bugs then turn into failed transactions (retried, then dead-lettered and al
 
 **ADR-6: Simulated OMR.**
 A sheet "image" is a JSON read-out of the bubbles, plus a machine-readable flag. Real OMR is out of scope. Everything around it is real: storage, hashing, idempotent upload, review queue, corrupt-file handling.
+
+**ADR-8: SeaweedFS for object storage.** Any S3-compatible store works because the code only uses the S3 API. MinIO was the first choice, but it stopped publishing Docker images, so the compose file uses SeaweedFS. Swapping it is a one-line endpoint change.
 
 **ADR-7: One container image, ROLE picks the process.**
 This gives one Dockerfile and one dependency set, and every process is started, killed and scaled independently in compose.
