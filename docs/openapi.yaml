@@ -1,0 +1,249 @@
+openapi: 3.0.3
+info:
+  title: ParikshaHub
+  version: 1.0.0
+  description: |
+    Three services plus simulators. Every request accepts an optional `x-trace-id` header; the same id
+    appears in logs, outbox rows and every message it causes. Auth: `Authorization: Bearer <token>` from
+    POST /auth/login. Ports in docker compose: applications 3001, allocation 3002, scoring 3003, simulators 3009.
+servers:
+  - url: http://localhost:3001
+    description: applications service
+  - url: http://localhost:3002
+    description: allocation service
+  - url: http://localhost:3003
+    description: scoring service
+  - url: http://localhost:3009
+    description: simulators
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  schemas:
+    Error: { type: object, properties: { error: { type: string }, traceId: { type: string } } }
+    InvariantReport:
+      type: object
+      properties:
+        service: { type: string }
+        checks:
+          type: array
+          items: { type: object, properties: { invariant: { type: integer }, name: { type: string }, ok: { type: boolean }, detail: {} } }
+        info: { type: object }
+security: [{ bearer: [] }]
+paths:
+  # ---------------- applications (3001) ----------------
+  /auth/login:
+    post:
+      summary: "[applications] Log in. Candidates use roll number + date of birth."
+      security: []
+      requestBody: { content: { application/json: { schema: { type: object, properties: { username: { type: string }, password: { type: string } } } } } }
+      responses: { '200': { description: token and role }, '401': { description: bad credentials } }
+  /applications:
+    post:
+      summary: "[applications] Apply. Fee-waived applicants are confirmed at once."
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, dob, phone, districts]
+              properties:
+                name: { type: string }
+                dob: { type: string, format: date }
+                phone: { type: string }
+                districts: { type: array, minItems: 3, maxItems: 3, items: { type: string, example: D01 } }
+                needsGroundFloor: { type: boolean }
+                needsScribe: { type: boolean }
+                feeWaiver: { type: boolean }
+      responses: { '201': { description: applicantId and login }, '400': { description: invalid } }
+  /applications/{id}:
+    get:
+      summary: "[applications] Own application (candidate) or any (admin)"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: application with payment status }, '403': { description: not yours } }
+  /applications/{id}/pay:
+    post:
+      summary: "[applications] Start or resume paying the ₹500 fee. Idempotent: always the same payment and gateway order."
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: INITIATED with payUrl, or CAPTURED (already paid) }
+        '202': { description: gateway slow; payment pending, will be confirmed by callback or reconciler }
+        '409': { description: fee waived }
+  /applications/{id}/photo:
+    post:
+      summary: "[applications] Record a new photo version; the admit card is reissued on the urgent queue"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: new photo version } }
+  /payments/callback:
+    post:
+      summary: "[applications] Payment gateway callback. HMAC-SHA256 of the body in x-gateway-signature. Idempotent."
+      security: []
+      parameters: [{ name: x-gateway-signature, in: header, required: true, schema: { type: string } }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { orderId: { type: string }, status: { type: string, enum: [SUCCESS, FAILED] }, txnId: { type: string } } } } } }
+      responses: { '200': { description: recorded (applied or ignored as duplicate) }, '401': { description: bad signature } }
+  /admin/seed:
+    post:
+      summary: "[applications] Admin: bulk-create confirmed demo applicants"
+      requestBody: { content: { application/json: { schema: { type: object, properties: { count: { type: integer }, seed: { type: integer }, startAt: { type: integer } } } } } }
+      responses: { '200': { description: done } }
+  /admin/payments/{applicantId}:
+    get:
+      summary: "[applications] Admin: payment, every gateway report received, and how many confirmations were announced"
+      parameters: [{ name: applicantId, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: ok } }
+
+  # ---------------- allocation (3002) ----------------
+  /admin/allocation/runs:
+    post:
+      summary: "[allocation] Admin: queue an allocation run. Same requestId twice = one run."
+      requestBody: { content: { application/json: { schema: { type: object, properties: { requestId: { type: string } } } } } }
+      responses: { '202': { description: queued } }
+    get:
+      summary: "[allocation] Admin: all runs with input/result hashes"
+      responses: { '200': { description: runs } }
+  /admin/admit-cards/generate:
+    post:
+      summary: "[allocation] Admin: create PENDING cards for the latest run and queue every PENDING card (also fills gaps)"
+      responses: { '202': { description: counts } }
+  /admin/stats:
+    get: { summary: "[allocation] Admin: candidate and card counts", responses: { '200': { description: ok } } }
+  /roster:
+    get:
+      summary: "[allocation] Admin/hub: candidates seated in a shift (latest run)"
+      parameters: [{ name: shift, in: query, schema: { type: integer, enum: [1, 2, 3] } }]
+      responses: { '200': { description: list } }
+  /admit-cards/{applicantId}:
+    get:
+      summary: "[allocation] Candidate: where is my admit card (PENDING with position, or READY with links)"
+      parameters: [{ name: applicantId, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: status } }
+  /admit-cards/{applicantId}/pdf:
+    get:
+      summary: "[allocation] Candidate: download the live admit card"
+      parameters: [{ name: applicantId, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: PDF, content: { application/pdf: {} } }, '404': { description: not ready } }
+  /verify/admit-card/{cardId}:
+    get:
+      summary: "[allocation] Public QR check. Validity, version, centre and shift only; no personal details."
+      security: []
+      parameters: [{ name: cardId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { '200': { description: "valid true/false, status, reason and replacedBy if invalid" }, '404': { description: unknown card } }
+
+  # ---------------- scoring (3003) ----------------
+  /keys:
+    get: { summary: "[scoring] Public: every answer key version", security: [], responses: { '200': { description: list } } }
+  /admin/keys:
+    post:
+      summary: "[scoring] Admin: publish a new key version (full items, or changes to the latest). Queues re-scoring of the shift."
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                shift: { type: integer }
+                stage: { type: string, enum: [PROVISIONAL, FINAL] }
+                note: { type: string }
+                changes: { type: array, items: { type: object, properties: { q: { type: integer }, correct: { type: array, items: { type: string } }, dropped: { type: boolean } } } }
+      responses: { '201': { description: keyId, version, queuedSheets } }
+  /batches:
+    post:
+      summary: "[scoring] Hub: open a batch (idempotent by batchId)"
+      requestBody: { content: { application/json: { schema: { type: object, properties: { batchId: { type: string }, shift: { type: integer }, expected: { type: integer } } } } } }
+      responses: { '200': { description: batch } }
+  /batches/{id}:
+    get:
+      summary: "[scoring] Hub: which sheets have arrived (resume a broken upload from here)"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: batch with receivedIds } }
+  /batches/{batchId}/sheets/{sheetId}:
+    put:
+      summary: "[scoring] Hub: upload one sheet image. Same id + same bytes = duplicate (200); different bytes = 409."
+      parameters:
+        - { name: batchId, in: path, required: true, schema: { type: string } }
+        - { name: sheetId, in: path, required: true, schema: { type: string } }
+        - { name: x-applicant-id, in: header, required: true, schema: { type: string } }
+        - { name: x-sha256, in: header, required: false, schema: { type: string } }
+      requestBody: { content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+      responses: { '201': { description: stored }, '200': { description: duplicate }, '409': { description: conflicting image } }
+  /batches/{id}/complete:
+    post:
+      summary: "[scoring] Hub: close a batch once every sheet is in; queues scoring against the latest key"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: complete }, '409': { description: sheets missing } }
+  /candidates/{applicantId}/marks:
+    get:
+      summary: "[scoring] Candidate: every marks version, with per-question reasons for each change and full traceability"
+      parameters: [{ name: applicantId, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: history } }
+  /admin/review:
+    get: { summary: "[scoring] Admin: sheets in REVIEW (unreadable) or CORRUPT", responses: { '200': { description: list } } }
+  /admin/alerts:
+    get: { summary: "[scoring] Admin: latest alerts (dead letters, corrupt sheets)", responses: { '200': { description: list } } }
+  /admin/normalisations:
+    get: { summary: "[scoring] Admin: normalisation versions with stats and key ids", responses: { '200': { description: list } } }
+
+  # ---------------- shared by all three services ----------------
+  /health:
+    get: { summary: "[every service] DB + Redis reachable", security: [], responses: { '200': { description: ok }, '503': { description: unhealthy } } }
+  /admin/invariants:
+    get:
+      summary: "[every service] Admin: live invariant checks for that service"
+      responses: { '200': { description: report, content: { application/json: { schema: { $ref: '#/components/schemas/InvariantReport' } } } } }
+
+  # ---------------- simulators (3009) ----------------
+  /faults:
+    get: { summary: "[simulators] Current fault switches", security: [], responses: { '200': { description: ok } } }
+    post:
+      summary: "[simulators] Set fault switches (replaces all)"
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                gatewayCreateDelayMs: { type: integer }
+                gatewayDuplicateCallbacks: { type: integer }
+                gatewayLateCallbackMs: { type: integer }
+                gatewayDropCallbacks: { type: boolean }
+                gatewayStatusLagMs: { type: integer }
+                admitCardWorkerCrashAfter: { type: integer }
+                scoringWorkerCrashAfter: { type: integer }
+      responses: { '200': { description: ok } }
+  /clock:
+    post:
+      summary: "[simulators] Tell every service what time it is ({at: ISO} or {at: null} to reset)"
+      security: []
+      responses: { '200': { description: ok } }
+  /gateway/orders:
+    post: { summary: "[simulators] Gateway: create order (idempotent by orderId)", security: [], responses: { '200': { description: ok } } }
+  /gateway/orders/{id}:
+    get:
+      summary: "[simulators] Gateway: status query (PENDING / SUCCESS / FAILED / NOT_FOUND)"
+      security: []
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: ok } }
+  /gateway/orders/{id}/pay:
+    post:
+      summary: "[simulators] Gateway: the candidate pays ({outcome: success|fail}); sends callbacks per faults"
+      security: []
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: ok } }
+  /gateway/ledger:
+    get: { summary: "[simulators] Gateway: captures per applicant and anyone charged twice", security: [], responses: { '200': { description: ok } } }
+  /hub/upload:
+    post:
+      summary: "[simulators] Scanning hub: upload a shift's sheets; breakAfter, resend, corrupt and unreadable switches"
+      security: []
+      responses: { '200': { description: ok } }
+  /sms/send:
+    post: { summary: "[simulators] SMS vendor (accepts everything, silently drops ~2%)", security: [], responses: { '200': { description: ok } } }
+  /whatsapp/send:
+    post: { summary: "[simulators] WhatsApp vendor", security: [], responses: { '200': { description: ok } } }
+  /department/{id}/webhook:
+    post:
+      summary: "[simulators] Department endpoint (returns 503 while the department is marked down)"
+      security: []
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: ok }, '503': { description: down } }
