@@ -16,6 +16,7 @@ Production shape:
 |---|---|---|
 | Allocation, 23,000 candidates, 450 centres | ~1 s compute; ~4 s including writes | Scenario 2 logs |
 | Admit card PDFs | ~110 cards/s with 2 workers sharing 2 vCPU | Scenario 4: 23,002 cards in ~3.5 min, with one worker killed partway |
+| Admit card PDFs on the live VM (GCP e2-medium, 2 shared vCPU) | ~25 cards/s: 23,000 cards took ~16 min | Scenario 4 on the deployed box |
 | Sheet ingestion + scoring | ~23,000 sheets uploaded, scored and normalised in ~60 s | Scenario 10 |
 | Result lookups (`/candidates/:id/marks`, straight from Postgres) | **~280 req/s flat**. p50 36 ms at 10 connections, rising to 336 ms at 100 and 701 ms at 200. Zero errors. | `npm run load` |
 

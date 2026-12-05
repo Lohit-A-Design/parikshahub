@@ -166,7 +166,7 @@ const scenarios: Record<string, { title: string; run: () => Promise<Check[]> }> 
         const s = (await api(U.allocation, '/admin/stats')).body;
         process.stdout.write(`\r    cards: ${JSON.stringify(s.cards)}        `);
         return !s.cards.PENDING;
-      }, 900_000);
+      }, 45 * 60_000); // PDF generation is CPU-bound: ~25 cards/s on a 2-vCPU shared VM, ~110/s on a faster box
       console.log();
       const inv = (await api(U.allocation, '/admin/invariants')).body.info;
       await faults({});
